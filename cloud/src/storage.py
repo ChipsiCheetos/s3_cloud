@@ -16,27 +16,24 @@ class S3Storage:
         self.session = aioboto3.Session()
         self.bucket_name = settings.S3_BUCKET_NAME
 
-    async def upload_file(self, file_bytes: bytes, object_key: str) -> None:
-        async with self.session.client(
+    def _get_client(self) -> Any:
+        return self.session.client(
             "s3",
             endpoint_url=settings.S3_ENDPOINT_URL,
             region_name=settings.S3_REGION_NAME,
             aws_access_key_id=settings.S3_ACCESS_KEY_ID,
             aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY,
-        ) as client:
+        )
+
+    async def upload_file(self, file_bytes: bytes, object_key: str) -> None:
+        async with self._get_client() as client:
             await client.put_object(
                 Body=file_bytes, Bucket=self.bucket_name, Key=object_key
             )
 
     @asynccontextmanager
     async def download_file(self, object_key: str) -> AsyncGenerator[Any, None]:
-        async with self.session.client(
-            "s3",
-            endpoint_url=settings.S3_ENDPOINT_URL,
-            region_name=settings.S3_REGION_NAME,
-            aws_access_key_id=settings.S3_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY,
-        ) as client:
+        async with self._get_client() as client:
             response = await client.get_object(Bucket=self.bucket_name, Key=object_key)
             async with response["Body"] as stream:
                 yield stream
@@ -56,34 +53,21 @@ class S3Storage:
             params["ResponseContentDisposition"] = (
                 f"attachment; filename*=UTF-8''{encoded_name}"
             )
-        async with self.session.client(
-            "s3",
-            endpoint_url=settings.S3_ENDPOINT_URL,
-            region_name=settings.S3_REGION_NAME,
-            aws_access_key_id=settings.S3_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY,
-        ) as client:
+        async with self._get_client() as client:
             try:
                 return await client.generate_presigned_url(
-                    "get_object",
-                    Params=params,
-                    ExpiresIn=expiration,
+                    "get_object", Params=params, ExpiresIn=expiration
                 )
             except ClientError:
-                logger.exception("Error working with S3")
+                logger.exception("Error generating presigned urd")
                 return None
 
     async def delete_file(self, object_key: str) -> None:
-        async with self.session.client(
-            "s3",
-            endpoint_url=settings.S3_ENDPOINT_URL,
-            region_name=settings.S3_REGION_NAME,
-            aws_access_key_id=settings.S3_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY,
-        ) as client:
+        async with self._get_client() as client:
             try:
                 await client.delete_object(Bucket=self.bucket_name, Key=object_key)
             except ClientError:
                 logger.exception(
                     "Unable to delete file %s fron S3 during backup", object_key
                 )
+                raise

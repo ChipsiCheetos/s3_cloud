@@ -6,9 +6,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 class UserCreateSchema(BaseModel):
     email: EmailStr
-    password: str
-
-    model_config = ConfigDict(from_attributes=True)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class UserResponseSchema(BaseModel):
@@ -19,7 +17,7 @@ class UserResponseSchema(BaseModel):
 
 
 class UserInProductSchema(BaseModel):
-    id: int
+    id: uuid.UUID
     email: EmailStr
 
     model_config = ConfigDict(from_attributes=True)
@@ -27,14 +25,18 @@ class UserInProductSchema(BaseModel):
 
 class FileResponseSchema(BaseModel):
     id: uuid.UUID
+    original_name: str
     checksum: str = Field(validation_alias="sha256")
+    size_bytes: int
+    mime_type: str
     expires_at: datetime | None
-    max_downloads: int | None = 0
+    created_at: datetime
+    max_downloads: int | None = None
     download_count: int
     is_password_protected: bool
-    owner: UserInProductSchema | str | None = (
-        None  # ВРЕМЕННЫЙ ВАРИАНТ КОГДА ДОБАВЯТ АУТЕНТИФИКАЦИЮ УБРАТЬ!!!
-    )
+    owner_id: uuid.UUID
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class StatusResponseSchema(BaseModel):

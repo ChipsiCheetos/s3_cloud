@@ -27,9 +27,10 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def init_model() -> None:
-    async with engine.begin() as conn:
-        import src.models  # noqa: F401
+    from src.models import File, User
 
+    _ = (User, File)
+    async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
 

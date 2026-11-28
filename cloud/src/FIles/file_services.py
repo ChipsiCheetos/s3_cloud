@@ -1,9 +1,10 @@
 import hashlib
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, UploadFile
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.auth.schemas import FileResponseSchema, StatusResponseSchema
 from src.auth.security import PasswordService
@@ -18,6 +19,23 @@ class FileService:
         self.db = db
         self.storage = S3Storage()
         self.password_service = PasswordService()
+
+    async def _force_delete_record(self, file_record: File) -> None:
+        file_hash = file_record.sha256
+
+        await self.db.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(file_hash, 0)))
+        )
+
+        await self.db.delete(file_record)
+        await self.db.flush()
+
+        count_stmt = select(func.count(File.id)).where(File.sha256 == file_hash)
+        result = await self.db.execute(count_stmt)
+        remaining_references = result.scalar_one_or_none()
+
+        if remaining_references == 0:
+            await self.storage.delete_file(file_hash)
 
     async def _calculate_hash_and_size(self, file: UploadFile) -> tuple[str, int]:
         sha256_hash = hashlib.sha256()
@@ -34,8 +52,14 @@ class FileService:
         max_downloads: int | None,
         password: str | None,
         owner_id: UUID,
+        ttl_seconds: int | None = None,
     ) -> FileResponseSchema:
         file_hash, size_bytes = await self._calculate_hash_and_size(file)
+
+        await self.db.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(file_hash, 0)))
+        )
+
         statement = select(File).where(File.sha256 == file_hash)
         result = await self.db.execute(statement)
         existing_file = result.scalars().first()
@@ -46,16 +70,23 @@ class FileService:
             await self.storage.upload_file(file_bytes, file_hash)
             uploaded_to_s3 = True
 
+        expires_at = (
+            datetime.now(UTC) + timedelta(seconds=ttl_seconds)
+            if ttl_seconds is not None
+            else None
+        )
+
         new_file_record = File(
-            original_name=file.filename,
+            original_name=file.filename or "unnamed",
             sha256=file_hash,
             size_bytes=size_bytes,
-            mime_type=file.content_type,
+            mime_type=file.content_type or "application/octet-stream",
             max_downloads=max_downloads,
             password_hash=await self.password_service.get_password_hash(password)
             if password
             else None,
             owner_id=owner_id,
+            expires_at=expires_at,
         )
 
         self.db.add(new_file_record)
@@ -76,6 +107,9 @@ class FileService:
 
         if file_record is None:
             raise HTTPException(status_code=404, detail="File not found")
+
+        if file_record.expires_at and file_record.expires_at <= datetime.now(UTC):
+            raise HTTPException(status_code=404, detail="File has expired")
 
         if file_record.is_password_protected and (
             not password
@@ -120,6 +154,9 @@ class FileService:
         if file_search is None:
             raise HTTPException(status_code=404, detail="File not found")
 
+        if file_search.expires_at and file_search.expires_at <= datetime.now(UTC):
+            raise HTTPException(status_code=404, detail="File has expired")
+
         return FileResponseSchema.model_validate(file_search)
 
     async def file_deletion(
@@ -143,8 +180,24 @@ class FileService:
         ):
             raise HTTPException(status_code=401, detail="invalid password")
 
-        await self.db.delete(file_record)
-        await self.db.flush()
-        await self.storage.delete_file(file_record.sha256)
+        await self._force_delete_record(file_record)
         await self.db.commit()
         return StatusResponseSchema(status="deleted")
+
+    async def delete_expired_files(self, batch_size: int = 100) -> int:
+        now = datetime.now(UTC)
+        statement = (
+            select(File)
+            .where(File.expires_at.is_not(None))
+            .where(File.expires_at <= now)
+            .limit(batch_size)
+            .with_for_update(skip_locked=True)
+        )
+        result = await self.db.execute(statement)
+        expired_files = result.scalars().all()
+
+        for file_record in expired_files:
+            await self._force_delete_record(file_record)
+
+        await self.db.commit()
+        return len(expired_files)

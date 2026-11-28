@@ -32,20 +32,19 @@ class PasswordService:
         expire = datetime.now(tz=UTC) + timedelta(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
         )
-        to_encode.update({"exp": expire})
+        to_encode.update({"exp": expire, "type": "access"})
         encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
         return encoded_jwt
 
     def decode_access_token(self, token: str) -> str | None:
         try:
             payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-            email = payload.get("sub")
-            if email is None:
+            if payload.get("type") != "access":
                 return None
-            return email
+            return payload.get("sub")
         except jwt.ExpiredSignatureError:
             logger.warning("Token has expired")
             return None
-        except jwt.PyJWTError:
-            logger.exception("Invalid token")
+        except jwt.PyJWTError as exc:
+            logger.warning("Invalid token: %s", exc)
             return None
