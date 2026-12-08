@@ -1,7 +1,10 @@
 import logging
+from pathlib import Path
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 class Settings(BaseSettings):
@@ -17,7 +20,7 @@ class Settings(BaseSettings):
     S3_REGION_NAME: str = "garage"
 
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        env_file=BASE_DIR / ".env", env_file_encoding="utf-8", extra="ignore"
     )
 
 
@@ -29,4 +32,4 @@ def setup_logging() -> None:
     )
 
 
-settings = Settings()
+settings = Settings()  # type: ignore[call-args]

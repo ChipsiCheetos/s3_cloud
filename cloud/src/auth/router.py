@@ -5,8 +5,8 @@ from fastapi import APIRouter, Depends
 from fastapi.security import OAuth2PasswordRequestForm
 from src.auth.schemas import UserCreateSchema, UserResponseSchema
 from src.auth.security import oauth2_scheme
+from src.auth.service import UserService
 from src.database import DbSession
-from src.files.user_services import UserService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/users", tags=["Users"])

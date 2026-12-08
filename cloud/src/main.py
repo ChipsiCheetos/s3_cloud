@@ -6,11 +6,11 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from src.auth.router import router as user_router
 from src.config import setup_logging
 from src.database import async_session_maker, init_model
-from src.files.file_services import FileService
-from src.router.files import router as files_router
-from src.router.users import router as user_router
+from src.files.router import router as files_router
+from src.files.service import FileService
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ async def cleanup_worker() -> None:
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     await init_model()
     task = asyncio.create_task(cleanup_worker())
     yield

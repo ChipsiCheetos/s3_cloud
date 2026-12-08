@@ -2,12 +2,12 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, Header, UploadFile, Depends
+from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
 from fastapi.responses import RedirectResponse
-from src.auth.schemas import FileResponseSchema, StatusResponseSchema
+from src.auth.router import CurrentUserDep
 from src.database import DbSession
-from src.files.file_services import FileService
-from src.router.users import CurrentUserDep
+from src.files.schemas import FileResponseSchema, StatusResponseSchema
+from src.files.service import FileService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/files", tags=["files"])
@@ -20,7 +20,6 @@ def get_file_service(db: DbSession) -> FileService:
 FileServiceDep = Annotated[FileService, Depends(get_file_service)]
 
 
-# TODO Сделать фабрики как в users.py
 @router.post("/")
 async def create_file(
     current_user: CurrentUserDep,

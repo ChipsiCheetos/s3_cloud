@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -6,10 +7,10 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, UploadFile
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.auth.schemas import FileResponseSchema, StatusResponseSchema
 from src.auth.security import PasswordService
 from src.config import settings
 from src.database import get_db
+from src.files.schemas import FileResponseSchema, StatusResponseSchema
 from src.models import File
 from src.storage import S3Storage
 
@@ -41,7 +42,7 @@ class FileService:
         sha256_hash = hashlib.sha256()
         size_bytes = 0
         while chunk := await file.read(settings.FILE_CHUNK_SIZE):
-            sha256_hash.update(chunk)
+            await asyncio.to_thread(sha256_hash.update, chunk)
             size_bytes += len(chunk)
         await file.seek(0)
         return sha256_hash.hexdigest(), size_bytes
@@ -127,16 +128,19 @@ class FileService:
                     File.download_count < File.max_downloads,
                 )
                 .values(download_count=File.download_count + 1)
-                .returning(File.id)
+                .returning(File.sha256, File.original_name)
             )
-            result = await self.db.execute(dec_statement)
-            if result.scalar_one_or_none() is None:
+            row = (await self.db.execute(dec_statement)).first()
+            if row is None:
                 raise HTTPException(status_code=403, detail="Download limit reached")
             await self.db.commit()
+            object_key, original_name = row.sha256, row.original_name
+        else:
+            object_key, original_name = file_record.sha256, file_record.original_name
 
         presigned_url = await self.storage.create_presigned_url(
-            object_key=file_record.sha256,
-            filename=file_record.original_name,
+            object_key=object_key,
+            filename=original_name,
             expiration=60,
         )
 

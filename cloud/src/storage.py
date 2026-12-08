@@ -22,7 +22,7 @@ class S3Storage:
             endpoint_url=settings.S3_ENDPOINT_URL,
             region_name=settings.S3_REGION_NAME,
             aws_access_key_id=settings.S3_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY,
+            aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY.get_secret_value(),
         )
 
     async def upload_file(self, file_bytes: bytes, object_key: str) -> None:
@@ -32,7 +32,7 @@ class S3Storage:
             )
 
     @asynccontextmanager
-    async def download_file(self, object_key: str) -> AsyncGenerator[Any, None]:
+    async def download_file(self, object_key: str) -> AsyncGenerator[Any]:
         async with self._get_client() as client:
             response = await client.get_object(Bucket=self.bucket_name, Key=object_key)
             async with response["Body"] as stream:

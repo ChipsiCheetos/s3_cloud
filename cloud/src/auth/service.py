@@ -47,7 +47,7 @@ class UserService:
             await self.db.rollback()
             raise HTTPException(
                 status_code=400, detail="User with this email already exists"
-            )
+            ) from None
         return UserResponseSchema.model_validate(new_user)
 
     async def login_user(self, email: str, password: str) -> str:
